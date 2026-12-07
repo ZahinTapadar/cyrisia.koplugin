@@ -91,7 +91,7 @@ end
 
 local function httpRequest(opts)
     local response_body = {}
-    socketutil:set_timeout(15, 60)
+    socketutil:set_timeout(opts.block_timeout or 15, opts.total_timeout or 60)
     local req = {
         url = opts.url,
         method = opts.method or "GET",
@@ -289,7 +289,7 @@ function Cyrisia:fetchCover(series_name, first_file)
 
     if not first_file then
         local url = BASE_URL .. "/series/" .. urlEncode(series_name)
-        local code, _err, _hdrs, body = httpRequest{ url = url }
+        local code, _err, _hdrs, body = httpRequest{ url = url, block_timeout = 4, total_timeout = 8 }
         if code == 200 and body then
             local items = parseSeriesItems(body)
             if items[1] and items[1].file then
@@ -303,7 +303,7 @@ function Cyrisia:fetchCover(series_name, first_file)
     end
 
     local cover_url = string.format("%s/api/cover?series=%s&v=%s", BASE_URL, urlEncode(series_name), urlEncode(first_file))
-    local code, _err, _hdrs, img_data = httpRequest{ url = cover_url }
+    local code, _err, _hdrs, img_data = httpRequest{ url = cover_url, block_timeout = 4, total_timeout = 8 }
     if code == 200 and img_data and #img_data > 100 then
         local path = self:getCoverCachePath(series_name)
         local tmp = path .. ".part"

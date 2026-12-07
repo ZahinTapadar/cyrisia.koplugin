@@ -1,7 +1,7 @@
 --[[--
 Cover-aware Menu widget for Cyrisia.
-Supports Cover View (with non-blocking background WebP cover fetching
-and proper state_w layout) and List View (compact text rows).
+Supports Cover View (with non-blocking 1-cover-per-tick fetching,
+proper state_w layout, and instant page turns) and List View.
 --]]--
 
 local CenterContainer = require("ui/widget/container/centercontainer")
@@ -15,20 +15,18 @@ local Screen = require("device").screen
 local Size = require("ui/size")
 local TextBoxWidget = require("ui/widget/textboxwidget")
 local UIManager = require("ui/uimanager")
-local ffiUtil = require("ffi/util")
 
 local CoverMenu = Menu:extend{
     show_cover = false,
     cover_loader = nil,
-    _poll_cb = nil,
-    _subproc_pid = nil,
-    _fetched_pages = nil,
+    _tick_cb = nil,
+    _failed_keys = nil,
     _is_closed = false,
 }
 
 function CoverMenu:init()
     self._is_closed = false
-    self._fetched_pages = {}
+    self._failed_keys = {}
     if self.show_cover then
         self.items_per_page = self.items_per_page or 6
     else
@@ -38,13 +36,9 @@ function CoverMenu:init()
 end
 
 function CoverMenu:stopBackgroundFetch()
-    if self._poll_cb then
-        UIManager:unschedule(self._poll_cb)
-        self._poll_cb = nil
-    end
-    if self._subproc_pid then
-        ffiUtil.isSubProcessDone(self._subproc_pid)
-        self._subproc_pid = nil
+    if self._tick_cb then
+        UIManager:unschedule(self._tick_cb)
+        self._tick_cb = nil
     end
 end
 
@@ -95,7 +89,7 @@ function CoverMenu:updateItems(select_number, no_recalculate_dimen)
         local perpage = self.perpage or self.items_per_page or 6
         local current_page = self.page or 1
         local offset = (current_page - 1) * perpage
-        local missing = {}
+        local next_missing = nil
 
         for idx = 1, perpage do
             local item = self.item_table[offset + idx]
@@ -116,46 +110,36 @@ function CoverMenu:updateItems(select_number, no_recalculate_dimen)
                     }
                 else
                     item.state = makePlaceholder(item.series_name, cw, ch)
-                    missing[#missing + 1] = {
-                        series_name = item.series_name,
-                        first_file = item.first_file,
-                    }
-                end
-            end
-        end
-
-        if #missing > 0 and NetworkMgr:isConnected() and not self._fetched_pages[current_page] then
-            self._fetched_pages[current_page] = true
-            self:stopBackgroundFetch()
-
-            local loader = self.cover_loader
-            local pid = ffiUtil.runInSubProcess(function()
-                for _i, m in ipairs(missing) do
-                    pcall(loader.fetchCover, m.series_name, m.first_file)
-                end
-            end, false, false)
-
-            if pid then
-                self._subproc_pid = pid
-                local function poll()
-                    if self._is_closed then return end
-                    if ffiUtil.isSubProcessDone(pid) then
-                        self._subproc_pid = nil
-                        self._poll_cb = nil
-                        if not self._is_closed and self.page == current_page then
-                            self:updateItems(select_number, true)
-                            UIManager:setDirty(self, "ui")
-                        end
-                    else
-                        self._poll_cb = poll
-                        UIManager:scheduleIn(0.35, poll)
+                    if not next_missing and not self._failed_keys[item.series_name] then
+                        next_missing = {
+                            series_name = item.series_name,
+                            first_file = item.first_file,
+                        }
                     end
                 end
-                self._poll_cb = poll
-                UIManager:scheduleIn(0.35, poll)
             end
         end
+
+        self:stopBackgroundFetch()
+        if next_missing and NetworkMgr:isConnected() and not self._is_closed then
+            local loader = self.cover_loader
+            local function step()
+                self._tick_cb = nil
+                if self._is_closed or self.page ~= current_page then return end
+                local ok, path = pcall(loader.fetchCover, next_missing.series_name, next_missing.first_file)
+                if not ok or not path then
+                    self._failed_keys[next_missing.series_name] = true
+                end
+                if not self._is_closed and self.page == current_page then
+                    self:updateItems(select_number, true)
+                    UIManager:setDirty(self, "ui")
+                end
+            end
+            self._tick_cb = step
+            UIManager:scheduleIn(0.05, step)
+        end
     else
+        self:stopBackgroundFetch()
         self.state_w = 0
     end
 
