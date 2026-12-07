@@ -144,6 +144,7 @@ function CoverMenu:updateItems(select_number, no_recalculate_dimen)
                         self._poll_cb = nil
                         if not self._is_closed and self.page == current_page then
                             self:updateItems(select_number, true)
+                            UIManager:setDirty(self, "ui")
                         end
                     else
                         self._poll_cb = poll
