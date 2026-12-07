@@ -632,9 +632,18 @@ function Cyrisia:downloadEntireSeriesAsEpub(series_name, items)
             end
         end
 
+        local meta_data = httpGetJson(BASE_URL .. "/api/metadata?series=" .. urlEncode(series_name), self:getCookie())
+        local epub_desc = meta_data and meta_data.synopsis or nil
+        local epub_genres = (meta_data and type(meta_data.genres) == "table") and meta_data.genres or nil
+        local epub_author = (meta_data and meta_data.author and meta_data.author ~= "") and meta_data.author or "Cyrisia"
+
         local epub_path = self:getCompiledEpubPath(series_name)
         local ok, berr = EpubBuilder.buildEpub(epub_path, {
             title = series_name,
+            author = epub_author,
+            description = epub_desc,
+            subjects = epub_genres,
+            series = series_name,
             cover_data = cover_data,
             cover_ext = "webp",
             cover_mime = "image/webp",
