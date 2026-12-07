@@ -11,6 +11,7 @@ Features:
 
 local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
+local Device = require("device")
 local Dispatcher = require("dispatcher")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
@@ -190,10 +191,18 @@ local function buildChapterHtml(series_name, title, article_html)
     })
 end
 
+local function getDefaultDownloadRoot(subdir)
+    local base = G_reader_settings and G_reader_settings:readSetting("home_dir")
+    if not base or base == "" then
+        base = Device:isAndroid() and "/storage/emulated/0/Books" or "/mnt/us/documents"
+    end
+    return base:gsub("/+$", "") .. "/" .. subdir
+end
+
 function Cyrisia:init()
     self.settings_path = DataStorage:getSettingsDir() .. "/cyrisia.lua"
     self.settings = LuaSettings:open(self.settings_path)
-    self.download_root = self.settings:readSetting("download_root") or "/mnt/us/documents/Cyrisia"
+    self.download_root = self.settings:readSetting("download_root") or getDefaultDownloadRoot("Cyrisia")
     self.titles_cache_path = DataStorage:getSettingsDir() .. "/cyrisia_titles_cache.json"
     self.cover_cache_dir = DataStorage:getSettingsDir() .. "/cyrisia_covers"
     ensureDir(self.download_root)
